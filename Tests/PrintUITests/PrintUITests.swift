@@ -60,6 +60,9 @@ struct LogEventTests {
             message: "hello",
             subsystem: "Sub",
             category: "Cat",
+            file: "File.swift",
+            line: 42,
+            function: "testFunction()",
             metadata: ["key": "value"]
         )
 
@@ -67,13 +70,39 @@ struct LogEventTests {
         #expect(event.message == "hello")
         #expect(event.subsystem.identifier == "Sub")
         #expect(event.category.identifier == "Cat")
+        #expect(event.file == "File.swift")
+        #expect(event.line == 42)
+        #expect(event.function == "testFunction()")
         #expect(event.metadata["key"] == "value")
     }
 
     @Test("Default metadata is empty")
     func defaultMetadata() {
-        let event = LogEvent(level: .debug, message: "msg", subsystem: "s", category: "c")
+        let event = LogEvent(level: .debug, message: "msg", subsystem: "s", category: "c",
+                             file: "F.swift", line: 1, function: "f()")
         #expect(event.metadata.isEmpty)
+    }
+
+    @Test("mergedMetadata includes file, line and function")
+    func mergedMetadataDefaults() {
+        let event = LogEvent(level: .info, message: "msg", subsystem: "s", category: "c",
+                             file: "F.swift", line: 7, function: "f()", metadata: ["userId": "123"])
+        let merged = event.mergedMetadata
+
+        #expect(merged[.file] == "F.swift")
+        #expect(merged[.line] == "7")
+        #expect(merged[.function] == "f()")
+        #expect(merged["userId"] == "123")
+    }
+
+    @Test("User metadata overrides file, line and function in mergedMetadata")
+    func mergedMetadataOverride() {
+        let event = LogEvent(level: .info, message: "msg", subsystem: "s", category: "c",
+                             file: "F.swift", line: 7, function: "f()", metadata: [.file: "Custom.swift"])
+
+        #expect(event.mergedMetadata[.file] == "Custom.swift")
+        #expect(event.metadata[.file] == "Custom.swift")
+        #expect(event.file == "F.swift")
     }
 }
 
@@ -137,29 +166,33 @@ struct LoggerManagerTests {
 
     // MARK: Metadata
 
-    @Test("Includes default metadata (file, line, function)")
-    func defaultMetadata() {
+    @Test("Event carries file, line and function outside of metadata")
+    func sourceLocation() {
         let spy = SpyLogProvider()
         LoggerManager.instance.setProviders(providers: [spy])
 
         logInfo("meta test")
 
-        let metadata = spy.capturedEvents.first?.metadata
-        #expect(metadata?["file"] != nil)
-        #expect(metadata?["line"] != nil)
-        #expect(metadata?["function"] != nil)
+        let event = spy.capturedEvents.first
+        #expect(event?.file.isEmpty == false)
+        #expect((event?.line ?? 0) > 0)
+        #expect(event?.function.isEmpty == false)
+        #expect(event?.metadata.isEmpty == true)
     }
 
-    @Test("User metadata merges with default metadata")
+    @Test("mergedMetadata combines user metadata with file, line and function")
     func customMetadata() {
         let spy = SpyLogProvider()
         LoggerManager.instance.setProviders(providers: [spy])
 
         logInfo("meta", metadata: ["userId": "123"])
 
-        let metadata = spy.capturedEvents.first?.metadata
-        #expect(metadata?["userId"] == "123")
-        #expect(metadata?["file"] != nil)
+        let event = spy.capturedEvents.first
+        #expect(event?.metadata["userId"] == "123")
+        #expect(event?.mergedMetadata["userId"] == "123")
+        #expect(event?.mergedMetadata[.file] != nil)
+        #expect(event?.mergedMetadata[.line] != nil)
+        #expect(event?.mergedMetadata[.function] != nil)
     }
 
     // MARK: Subsystem & category

@@ -18,25 +18,6 @@ nonisolated public final class LoggerManager: LoggerManagerProtocol {
         defer { lock.unlock() }
         mutation()
     }
-    
-    private func defaultMetadata(
-        metadata: LogMetadata,
-        file: String,
-        line: Int,
-        function: String
-    ) -> LogMetadata {
-        var finalMetadata: LogMetadata = [
-            "file": file,
-            "line": String(line),
-            "function": function
-        ]
-        
-        metadata.forEach { key, value in
-            finalMetadata[key] = value
-        }
-        
-        return finalMetadata
-    }
 }
 
 extension LoggerManager {
@@ -56,28 +37,22 @@ extension LoggerManager {
         }
     }
 
-    func log(
-        _ level: LogLevel,
-        _ message: String,
-        metadata: LogMetadata = [:],
-        subsystem: LoggerSubsystemProtocol?,
-        category: LoggerCategoryProtocol?,
-        file: String,
-        line: Int,
-        function: String
-    ) {
-        let event = LogEvent(
-            level: level,
-            message: message,
-            subsystem: subsystem ?? getDefaultSubsystem(file: file),
-            category: category ?? getDefaultCategory(),
-            metadata: defaultMetadata(
-                metadata: metadata,
-                file: file,
-                line: line,
-                function: function
-            )
-        )
+    func log(_ level: LogLevel,
+             _ message: String,
+             metadata: LogMetadata = [:],
+             subsystem: LoggerSubsystemProtocol?,
+             category: LoggerCategoryProtocol?,
+             file: String,
+             line: Int,
+             function: String) {
+        let event = LogEvent(level: level,
+                             message: message,
+                             subsystem: subsystem ?? getDefaultSubsystem(file: file),
+                             category: category ?? getDefaultCategory(),
+                             file: file,
+                             line: line,
+                             function: function,
+                             metadata: metadata)
 
         lock.lock()
         defer { lock.unlock() }

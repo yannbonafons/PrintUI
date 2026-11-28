@@ -12,4 +12,19 @@ public nonisolated extension String {
     static var error: String {
         "error"
     }
+
+    /// Use this key into your LogMetadata in order to find file easily
+    static var file: String {
+        "file"
+    }
+
+    /// Use this key into your LogMetadata in order to find line easily
+    static var line: String {
+        "line"
+    }
+
+    /// Use this key into your LogMetadata in order to find function easily
+    static var function: String {
+        "function"
+    }
 }
