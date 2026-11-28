@@ -4,7 +4,7 @@ A lightweight, extensible logging library for Swift. Route logs to multiple dest
 
 ## Requirements
 
-- iOS 17+
+- iOS 18+
 - Swift 6.0
 - Xcode 26+
 
@@ -37,6 +37,17 @@ logInfo("Payment processed",
         category: "Payments")
 ```
 
+### Metadata & Source Location
+
+Each `LogEvent` exposes `file`, `line` and `function` as dedicated properties, separate from the user-provided `metadata`. Use `mergedMetadata` to get everything in a single dictionary (user keys override `file`, `line` and `function`).
+
+```swift
+func log(_ event: LogEvent) {
+    print(event.file, event.line, event.function)
+    print(event.mergedMetadata[.file] ?? "")   // also .line, .function, .error
+}
+```
+
 ### Disable Noisy Sources
 
 ```swift
@@ -65,7 +76,7 @@ registerLogProvider(CrashlyticsLogger())
 ```
 LoggerManager          ← singleton that dispatches events
  ├─ LogProvider        ← protocol (console, remote, …)
- ├─ LogEvent          ← value type carrying level, message, metadata
+ ├─ LogEvent          ← value type carrying level, message, file/line/function, metadata
  └─ LogLevel          ← .debug / .info / .error
 ```
 

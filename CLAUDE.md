@@ -17,7 +17,7 @@ Example/PrintUIApp/         # Demo app (Xcode project via project.yml)
 
 - Swift 6, strict concurrency (`actor`, `Sendable`)
 - SPM (swift-tools-version: 6.2)
-- Minimum deployment: iOS 17
+- Minimum deployment: iOS 18
 - Testing framework: Swift Testing (`import Testing`)
 - Approachable concurrency: YES
 - Default actor isolation: MainActor
@@ -27,6 +27,7 @@ Example/PrintUIApp/         # Demo app (Xcode project via project.yml)
 ## Architecture
 
 - **LoggerManager** – `internal` singleton (`LoggerManager.instance`) that holds an array of `LogProvider`s and dispatches `LogEvent`s.
+- **LogEvent** – `public` value type carrying `level`, `message`, `subsystem`, `category`, `file`, `line`, `function` and user `metadata`. `file`/`line`/`function` are first-class properties (not stored in `metadata`); `mergedMetadata` merges them with `metadata` (user keys win). Metadata keys (`.error`, `.file`, `.line`, `.function`) are `public` static members of `String` in `LogMetadata.swift`.
 - **LogProvider** – `public` protocol. Each provider declares its `enabledLevels` and receives filtered events via `log(_:)`.
 - **ConsoleLogger** – Default built-in provider wrapping `os.Logger` with a per-subsystem/category cache.
 - **Public API** – Free functions (`logDebug`, `logInfo`, `logError`, `registerLogProvider`, `disableCategories`, `disableSubsystem`) that delegate to `LoggerManager.instance`.
