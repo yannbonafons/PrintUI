@@ -8,11 +8,6 @@
 public typealias LogMetadata = [String: String]
 
 public nonisolated extension String {
-    /// Use this key into your LogMetadata in order to find errors easily
-    static var error: String {
-        "error"
-    }
-
     /// Use this key into your LogMetadata in order to find file easily
     static var file: String {
         "file"

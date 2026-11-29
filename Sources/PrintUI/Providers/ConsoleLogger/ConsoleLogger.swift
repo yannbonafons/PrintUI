@@ -8,6 +8,7 @@
 import Foundation
 import OSLog
 
+/// Default provider forwarding every event to `os.Logger`, with a per-subsystem/category logger cache.
 nonisolated public struct ConsoleLogger: LogProvider {
     private struct LoggerKey: Hashable {
         let subsystem: String
@@ -17,17 +18,9 @@ nonisolated public struct ConsoleLogger: LogProvider {
     private static let loggerCacheLock = NSLock()
     nonisolated(unsafe) private static var loggerCache: [LoggerKey: Logger] = [:]
 
-    public let enabledLevels: Set<LogLevel>
-
-    public init(enabledLevels: Set<LogLevel> = Set(LogLevel.allCases)) {
-        self.enabledLevels = enabledLevels
-    }
+    public init() {}
 
     public func log(_ event: LogEvent) {
-        guard enabledLevels.contains(event.level) else {
-            return
-        }
-
         let subsystem = event.subsystem.identifier
         let category = event.category.identifier
 
@@ -44,18 +37,31 @@ nonisolated public struct ConsoleLogger: LogProvider {
         }
     }
 
-    private func formattedPayload(for event: LogEvent) -> String {
+    /// Builds the printed text: level prefix + message, then the error (if any), then the metadata.
+    func formattedPayload(for event: LogEvent) -> String {
         let metadata = event.mergedMetadata
             .sorted { $0.key < $1.key }
             .map { "\($0.key): \($0.value)" }
             .joined(separator: "\n")
 
-        let fullMessage = "\(event.level.prefix) - \(event.message)"
-        if metadata.isEmpty {
-            return fullMessage
-        } else {
-            return "\(fullMessage)\n- Metadata:\n\(metadata)"
+        var payload = "\(event.level.prefix) - \(event.message)"
+
+        if let error = event.error {
+            payload += "\n- Error:\n\(describe(error))"
         }
+
+        if !metadata.isEmpty {
+            payload += "\n- Metadata:\n\(metadata)"
+        }
+
+        return payload
+    }
+
+    /// Localized description, plus the technical description (type, case, `NSError` domain/code…) when it adds information.
+    private func describe(_ error: any Error) -> String {
+        let localized = error.localizedDescription
+        let technical = String(reflecting: error)
+        return localized == technical ? localized : "\(localized)\n\(technical)"
     }
 
     private func cachedLogger(subsystem: String, category: String) -> Logger {
