@@ -26,11 +26,11 @@ Example/PrintUIApp/         # Demo app (Xcode project via project.yml)
 
 ## Architecture
 
-- **LoggerManager** – `internal` singleton (`LoggerManager.instance`) that holds an array of `LogProvider`s and dispatches `LogEvent`s.
-- **LogEvent** – `public` value type carrying `level`, `message`, `subsystem`, `category`, `file`, `line`, `function` and user `metadata`. `file`/`line`/`function` are first-class properties (not stored in `metadata`); `mergedMetadata` merges them with `metadata` (user keys win). Metadata keys (`.error`, `.file`, `.line`, `.function`) are `public` static members of `String` in `LogMetadata.swift`.
-- **LogProvider** – `public` protocol. Each provider declares its `enabledLevels` and receives filtered events via `log(_:)`.
+- **LoggerManager** – `public` singleton (`LoggerManager.instance`) that holds an array of `LogProvider`s and dispatches `LogEvent`s to every ready provider (skipping disabled categories/subsystems). It does **not** filter by level.
+- **LogEvent** – `public` value type carrying `level`, `message`, `subsystem`, `category`, `file`, `line`, `function`, user `metadata` and an optional `error` (set via `logError(_:error:)`, never copied into `metadata`). `file`/`line`/`function` are first-class properties (not stored in `metadata`); `mergedMetadata` merges them with `metadata` (user keys win). Metadata keys (`.file`, `.line`, `.function`) are `public` static members of `String` in `LogMetadata.swift`.
+- **LogProvider** – `public` protocol. Receives every event via `log(_:)` and filters on `event.level` itself if needed. `isProviderReady` (default `true`) lets the manager skip it. `log(_:)` is called outside the manager lock (the manager snapshots its state first), so it can run concurrently and may safely log itself: keep providers thread-safe.
 - **ConsoleLogger** – Default built-in provider wrapping `os.Logger` with a per-subsystem/category cache.
-- **Public API** – Free functions (`logDebug`, `logInfo`, `logError`, `registerLogProvider`, `disableCategories`, `disableSubsystem`) that delegate to `LoggerManager.instance`.
+- **Public API** – Free functions `logDebug`, `logInfo`, `logError` delegating to `LoggerManager.instance`. Providers and filters are configured through `LoggerManager.instance` (`setProviders(providers:)`, `disableCategories`, `disableSubsystems`, `disableDefaultCategory`, `disableDefaultSubsystem`).
 
 ### Access Control Convention
 

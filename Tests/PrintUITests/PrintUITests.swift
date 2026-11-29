@@ -3,22 +3,26 @@ import Testing
 
 // MARK: - Spy Provider
 
+/// Captures events. When `acceptedLevels` is set, the spy filters by itself,
+/// as a real provider would now that the manager no longer filters on level.
 final class SpyLogProvider: LogProvider, @unchecked Sendable {
-    let enabledLevels: Set<LogLevel>
     let isProviderReady: Bool
     private(set) var capturedEvents: [LogEvent] = []
+    private let acceptedLevels: Set<LogLevel>
 
-    init(
-        enabledLevels: Set<LogLevel> = Set(LogLevel.allCases),
-        isProviderReady: Bool = true
-    ) {
-        self.enabledLevels = enabledLevels
+    init(isProviderReady: Bool = true, acceptedLevels: Set<LogLevel> = Set(LogLevel.allCases)) {
         self.isProviderReady = isProviderReady
+        self.acceptedLevels = acceptedLevels
     }
 
     func log(_ event: LogEvent) {
+        guard acceptedLevels.contains(event.level) else { return }
         capturedEvents.append(event)
     }
+}
+
+private struct TestError: Error, Equatable {
+    let code: Int
 }
 
 // MARK: - LogLevel Tests
@@ -74,6 +78,19 @@ struct LogEventTests {
         #expect(event.line == 42)
         #expect(event.function == "testFunction()")
         #expect(event.metadata["key"] == "value")
+    }
+
+    @Test("Error is nil by default and stored when provided")
+    func errorProperty() {
+        let without = LogEvent(level: .error, message: "m", subsystem: "s", category: "c",
+                               file: "F.swift", line: 1, function: "f()")
+        let with = LogEvent(level: .error, message: "m", subsystem: "s", category: "c",
+                            file: "F.swift", line: 1, function: "f()", error: TestError(code: 7))
+
+        #expect(without.error == nil)
+        #expect(with.error as? TestError == TestError(code: 7))
+        #expect(with.metadata.isEmpty)
+        #expect(with.mergedMetadata["error"] == nil)
     }
 
     @Test("Default metadata is empty")
@@ -139,9 +156,21 @@ struct LoggerManagerTests {
 
     // MARK: Level filtering
 
-    @Test("Skips provider when level is not enabled")
+    @Test("Manager dispatches every level; filtering is up to the provider")
+    func managerDoesNotFilterLevels() {
+        let all = SpyLogProvider()
+        LoggerManager.instance.setProviders(providers: [all])
+
+        logDebug("d")
+        logInfo("i")
+        logError("e")
+
+        #expect(all.capturedEvents.map(\.level) == [.debug, .info, .error])
+    }
+
+    @Test("Provider can filter levels itself")
     func levelFiltering() {
-        let errorOnly = SpyLogProvider(enabledLevels: [.error])
+        let errorOnly = SpyLogProvider(acceptedLevels: [.error])
         LoggerManager.instance.setProviders(providers: [errorOnly])
 
         logDebug("ignored")
@@ -150,6 +179,24 @@ struct LoggerManagerTests {
 
         #expect(errorOnly.capturedEvents.count == 1)
         #expect(errorOnly.capturedEvents.first?.level == .error)
+    }
+
+    // MARK: Re-entrancy
+
+    @Test("A provider can log from log(_:) without deadlocking")
+    func reentrantLogging() {
+        final class ReentrantProvider: LogProvider, @unchecked Sendable {
+            func log(_ event: LogEvent) {
+                if event.message == "outer" { logInfo("inner") }
+            }
+        }
+        let spy = SpyLogProvider()
+        LoggerManager.instance.setProviders(providers: [ReentrantProvider(), spy])
+
+        logInfo("outer")
+
+        #expect(spy.capturedEvents.map(\.message).contains("inner"))
+        LoggerManager.instance.reset()
     }
 
     // MARK: Provider readiness
@@ -313,6 +360,31 @@ struct PublicAPITests {
         LoggerManager.instance.reset()
     }
 
+    @Test("logError forwards the error to providers")
+    func logErrorWithError() {
+        let spy = configuredManager()
+        logError("failed", error: TestError(code: 42))
+        #expect(spy.capturedEvents.last?.error as? TestError == TestError(code: 42))
+        LoggerManager.instance.reset()
+    }
+
+    @Test("logError without error leaves event.error nil")
+    func logErrorWithoutError() {
+        let spy = configuredManager()
+        logError("failed")
+        #expect(spy.capturedEvents.last?.error == nil)
+        LoggerManager.instance.reset()
+    }
+
+    @Test("logDebug and logInfo never carry an error")
+    func nonErrorLevelsHaveNoError() {
+        let spy = configuredManager()
+        logDebug("d")
+        logInfo("i")
+        #expect(spy.capturedEvents.allSatisfy { $0.error == nil })
+        LoggerManager.instance.reset()
+    }
+
     @Test("disableCategories filters via singleton")
     func disableCategoriesFunction() {
         let spy = configuredManager()
@@ -338,21 +410,32 @@ struct PublicAPITests {
 
 @Suite("ConsoleLogger")
 struct ConsoleLoggerTests {
-    @Test("Default init enables all levels")
-    func defaultLevels() {
-        let logger = ConsoleLogger()
-        #expect(logger.enabledLevels == Set(LogLevel.allCases))
-    }
-
-    @Test("Custom init restricts levels")
-    func customLevels() {
-        let logger = ConsoleLogger(enabledLevels: [.error])
-        #expect(logger.enabledLevels == [.error])
-    }
-
     @Test("isProviderReady is true by default")
     func readyByDefault() {
         let logger = ConsoleLogger()
         #expect(logger.isProviderReady)
+    }
+
+    private func event(error: (any Error)? = nil, metadata: LogMetadata = [:]) -> LogEvent {
+        LogEvent(level: .error, message: "boom", subsystem: "s", category: "c",
+                 file: "F.swift", line: 1, function: "f()", metadata: metadata, error: error)
+    }
+
+    @Test("Payload without error has no Error section")
+    func payloadWithoutError() {
+        let payload = ConsoleLogger().formattedPayload(for: event())
+        #expect(payload.hasPrefix("[ERROR] - boom"))
+        #expect(!payload.contains("- Error:"))
+    }
+
+    @Test("Payload prints the error details before the metadata")
+    func payloadWithError() {
+        let payload = ConsoleLogger().formattedPayload(for: event(error: TestError(code: 42), metadata: ["k": "v"]))
+        #expect(payload.contains("- Error:"))
+        #expect(payload.contains("TestError"))
+        #expect(payload.contains("42"))
+        let errorIndex = payload.range(of: "- Error:")?.lowerBound
+        let metadataIndex = payload.range(of: "- Metadata:")?.lowerBound
+        #expect(errorIndex != nil && metadataIndex != nil && errorIndex! < metadataIndex!)
     }
 }

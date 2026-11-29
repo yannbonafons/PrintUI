@@ -20,7 +20,6 @@ struct PrintUIApp: App {
 final class InMemoryLogger: LogProvider, @unchecked Sendable {
     static let shared = InMemoryLogger()
 
-    let enabledLevels: Set<LogLevel> = Set(LogLevel.allCases)
     private let lock = NSLock()
     private(set) var events: [LogEvent] = []
 

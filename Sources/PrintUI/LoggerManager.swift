@@ -39,6 +39,7 @@ extension LoggerManager {
 
     func log(_ level: LogLevel,
              _ message: String,
+             error: (any Error)? = nil,
              metadata: LogMetadata = [:],
              subsystem: LoggerSubsystemProtocol?,
              category: LoggerCategoryProtocol?,
@@ -52,17 +53,19 @@ extension LoggerManager {
                              file: file,
                              line: line,
                              function: function,
-                             metadata: metadata)
+                             metadata: metadata,
+                             error: error)
 
+        // Snapshot the state under the lock, then dispatch without it so that a
+        // provider can safely log (or reconfigure the manager) from `log(_:)`.
         lock.lock()
-        defer { lock.unlock() }
         let currentProviders = providers
         let currentDisableCategories = disabledCategories
         let currentDisableSubsystem = disabledSubsystem
+        lock.unlock()
 
         currentProviders.forEach { provider in
-            guard provider.enabledLevels.contains(level),
-                  provider.isProviderReady,
+            guard provider.isProviderReady,
                   !currentDisableCategories.contains(where: { $0.identifier == event.category.identifier }),
                   !currentDisableSubsystem.contains(where: { $0.identifier == event.subsystem.identifier }) else {
                 return

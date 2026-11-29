@@ -29,6 +29,18 @@ logInfo("Sync completed", metadata: ["count": "42"])
 logError("Network request failed", metadata: ["statusCode": "500"])
 ```
 
+### Logging an Error
+
+`logError` accepts the underlying `Error`. It is forwarded to providers through `LogEvent.error` (it is **not** added to `metadata`).
+
+```swift
+do {
+    try await sync()
+} catch {
+    logError("Sync failed", error: error)
+}
+```
+
 ### Custom Subsystem & Category
 
 ```swift
@@ -44,39 +56,49 @@ Each `LogEvent` exposes `file`, `line` and `function` as dedicated properties, s
 ```swift
 func log(_ event: LogEvent) {
     print(event.file, event.line, event.function)
-    print(event.mergedMetadata[.file] ?? "")   // also .line, .function, .error
+    print(event.mergedMetadata[.file] ?? "")   // also .line, .function
 }
 ```
 
 ### Disable Noisy Sources
 
 ```swift
-disableCategories("Analytics")
-disableSubsystem("Networking")
+LoggerManager.instance.disableCategories(["Analytics"])
+LoggerManager.instance.disableSubsystems(["Networking"])
 ```
 
 ### Custom Log Provider
 
-Conform to `LogProvider` to send logs anywhere:
+Conform to `LogProvider` to send logs anywhere. `ConsoleLogger` is always kept in the list.
 
 ```swift
 struct CrashlyticsLogger: LogProvider {
-    let enabledLevels: Set<LogLevel> = [.error]
-
     func log(_ event: LogEvent) {
-        // forward event to Crashlytics
+        // Providers receive every level: filter here if needed.
+        guard event.level == .error else { return }
+        // forward event.message / event.error to Crashlytics
     }
 }
 
-registerLogProvider(CrashlyticsLogger())
+LoggerManager.instance.setProviders(providers: [CrashlyticsLogger()])
 ```
+
+`LogProvider` also has an optional `isProviderReady` (default `true`); a provider returning `false` is skipped.
+
+> `log(_:)` is called synchronously on the logging thread, outside of the manager's lock. It can be invoked concurrently, so keep it fast and thread-safe.
+
+### Migrating from 2.x
+
+- `LogProvider.enabledLevels` and `ConsoleLogger(enabledLevels:)` were removed. The manager no longer filters by level: do it inside your provider's `log(_:)`.
+- `logError` and `LogEvent.init` gained an optional `error` parameter.
+- The `String.error` metadata key was removed: use `LogEvent.error` instead.
 
 ## Architecture
 
 ```
-LoggerManager          ← singleton that dispatches events
+LoggerManager          ← singleton that dispatches events (no level filtering)
  ├─ LogProvider        ← protocol (console, remote, …)
- ├─ LogEvent          ← value type carrying level, message, file/line/function, metadata
+ ├─ LogEvent          ← value type carrying level, message, file/line/function, metadata, error
  └─ LogLevel          ← .debug / .info / .error
 ```
 
